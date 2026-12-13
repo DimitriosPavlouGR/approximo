@@ -14,13 +14,15 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: ${{ matrix.name }} (${{ matrix.build_type }})
-    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.config.name }} (${{ matrix.build_type }})
+    runs-on: ${{ matrix.config.os }}
     strategy:
       fail-fast: false
       matrix:
         build_type: [Debug, Release]
-        include:
+        # One object per compiler setup, so the matrix is config x build_type (8 jobs).
+        # (A top-level `include` with new keys would merge into every combination instead.)
+        config:
           - name: GCC 13
             os: ubuntu-24.04
             cxx: g++-13
@@ -39,13 +41,13 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install compiler
-        if: matrix.install
-        run: sudo apt-get update && sudo apt-get install -y ${{ matrix.install }}
+        if: matrix.config.install
+        run: sudo apt-get update && sudo apt-get install -y ${{ matrix.config.install }}
 
       - name: Configure
         run: >
           cmake -S . -B build
-          -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          -DCMAKE_CXX_COMPILER=${{ matrix.config.cxx }}
           -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
           -DAPPROXIMO_BUILD_DOCS=OFF
 

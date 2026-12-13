@@ -1,0 +1,80 @@
+# Builds the library, tests, examples and benchmarks on several compilers, runs the tests,
+# and smoke-runs every example and benchmark.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.config.name }} (${{ matrix.build_type }})
+    runs-on: ${{ matrix.config.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: [Debug, Release]
+        # One object per compiler setup, so the matrix is config x build_type (8 jobs).
+        # (A top-level `include` with new keys would merge into every combination instead.)
+        config:
+          - name: GCC 13
+            os: ubuntu-24.04
+            cxx: g++-13
+          - name: Clang 18
+            os: ubuntu-24.04
+            cxx: clang++-18
+          - name: GCC 10 (oldest supported)
+            os: ubuntu-22.04
+            cxx: g++-10
+            install: g++-10
+          - name: AppleClang
+            os: macos-latest
+            cxx: clang++
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install compiler
+        if: matrix.config.install
+        run: sudo apt-get update && sudo apt-get install -y ${{ matrix.config.install }}
+
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_CXX_COMPILER=${{ matrix.config.cxx }}
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DAPPROXIMO_BUILD_DOCS=OFF
+
+      - name: Build
+        run: cmake --build build --parallel 4
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --parallel 4
+
+      - name: Run examples
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in examples/*.cpp; do
+            name=$(basename "$f" .cpp)
+            echo "::group::$name"
+            "./build/examples/$name"
+            echo "::endgroup::"
+          done
+
+      - name: Smoke-run benchmarks
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in benchmarks/*_benchmark.cpp; do
+            name=$(basename "$f" .cpp)
+            echo "::group::$name"
+            "./build/benchmarks/$name" --sizes 100,500 --repetitions 1
+            echo "::endgroup::"
+          done

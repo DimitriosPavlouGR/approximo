@@ -1,0 +1,60 @@
+# Builds the Doxygen docs on every pull request (to catch broken docs early), and on main
+# also publishes them to GitHub Pages. Doxygen warnings are shown as annotations.
+#
+# One-time setup on GitHub: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+name: docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04            # ships Doxygen 1.9.8
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Doxygen and Graphviz
+        run: sudo apt-get update && sudo apt-get install -y doxygen graphviz
+
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DAPPROXIMO_BUILD_TESTS=OFF
+          -DAPPROXIMO_BUILD_EXAMPLES=OFF
+          -DAPPROXIMO_BUILD_BENCHMARKS=OFF
+          -DAPPROXIMO_BUILD_DOCS=ON
+
+      - name: Build docs
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build --target docs 2>&1 | tee docs.log
+          # Surface Doxygen warnings as annotations on the run / pull request.
+          grep -i "warning:" docs.log | sed 's/^/::warning::/' || true
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/docs/html
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
